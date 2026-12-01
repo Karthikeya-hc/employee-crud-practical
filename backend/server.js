@@ -1,129 +1,119 @@
-const express = require("express");
-const cors = require("cors");
-const http = require("http");
-const { Server } = require("socket.io");
+const express = require('express');
+const http = require('http');
+const { Server } = require('socket.io');
+const cors = require('cors');
 
 const app = express();
 const server = http.createServer(app);
 
-const rawFrontendUrls = (process.env.FRONTEND_URL || "http://localhost:3000")
-  .split(",")
-  .map((url) => url.trim().replace(/\/+$/, ""))
-  .filter(Boolean);
-
-const allowedOrigins = Array.from(
-  new Set([...rawFrontendUrls, "http://localhost:3000"])
-);
-
-const corsOptions = {
-  origin: allowedOrigins,
-  methods: ["GET", "POST", "PUT", "DELETE"],
-  allowedHeaders: ["Content-Type"],
-};
-
-const io = new Server(server, {
-  cors: corsOptions,
-});
-
-app.use(cors(corsOptions));
-app.use(express.json());
-
-// Temporary employee data
-let employees = [
-  { id: 1, name: "Rahul", role: "Developer" },
-  { id: 2, name: "Priya", role: "Designer" },
+// Define allowed frontend origins (local development + your live Vercel domain)
+const allowedOrigins = [
+  "http://localhost:3000",
+  "https://employee-crud-practical.vercel.app" // Update this if your Vercel domain is slightly different
 ];
 
-let nextId = 3;
+// Configure CORS for Express
+app.use(cors({
+  origin: function (origin, callback) {
+    if (!origin || allowedOrigins.indexOf(origin) !== -1) {
+      callback(null, true);
+    } else {
+      callback(new Error('Not allowed by CORS'));
+    }
+  },
+  credentials: true
+}));
 
-// Request logging middleware
-app.use((req, res, next) => {
-  console.log(`${req.method} ${req.url}`);
-  next();
+app.use(express.json());
+
+// Configure Socket.io with matching CORS settings
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST", "PUT", "DELETE"],
+    credentials: true
+  }
 });
 
-// GET: Read all employees
-app.get("/employees", (req, res) => {
+// In-memory employee store (replace with database if required)
+let employees = [
+  { id: 1, name: "Alice Smith", role: "Software Engineer" },
+  { id: 2, name: "Bob Jones", role: "Product Manager" }
+];
+let nextId = 3;
+
+// Root route (Render shows this so you know the API is running)
+app.get('/', (req, res) => {
+  res.send('API is running successfully!');
+});
+
+// GET all employees
+app.get('/employees', (req, res) => {
   res.json(employees);
 });
 
-// POST: Create an employee
-app.post("/employees", (req, res) => {
+// POST add a new employee
+app.post('/employees', (req, res) => {
   const { name, role } = req.body;
-
-  if (!name?.trim() || !role?.trim()) {
-    return res.status(400).json({
-      message: "Name and role are required",
-    });
+  if (!name || !role) {
+    return res.status(400).json({ message: "Name and role are required" });
   }
 
-  const employee = {
-    id: nextId++,
-    name: name.trim(),
-    role: role.trim(),
-  };
+  const newEmployee = { id: nextId++, name, role };
+  employees.push(newEmployee);
 
-  employees.push(employee);
+  // Broadcast update to all connected clients in real-time
   io.emit("employeesUpdated", employees);
 
-  res.status(201).json(employee);
+  res.status(201).json(newEmployee);
 });
 
-// PUT: Update an employee
-app.put("/employees/:id", (req, res) => {
-  const employee = employees.find(
-    (e) => e.id === Number(req.params.id)
-  );
+// PUT update an employee
+app.put('/employees/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const { name, role } = req.body;
 
+  const employee = employees.find(e => e.id === id);
   if (!employee) {
     return res.status(404).json({ message: "Employee not found" });
   }
 
-  const { name, role } = req.body;
+  if (name) employee.name = name;
+  if (role) employee.role = role;
 
-  if (!name?.trim() || !role?.trim()) {
-    return res.status(400).json({
-      message: "Name and role are required",
-    });
-  }
-
-  employee.name = name.trim();
-  employee.role = role.trim();
-
+  // Broadcast update in real-time
   io.emit("employeesUpdated", employees);
+
   res.json(employee);
 });
 
-// DELETE: Remove an employee
-app.delete("/employees/:id", (req, res) => {
-  const id = Number(req.params.id);
+// DELETE an employee
+app.delete('/employees/:id', (req, res) => {
+  const id = parseInt(req.params.id);
+  const index = employees.findIndex(e => e.id === id);
 
-  if (!employees.some((e) => e.id === id)) {
+  if (index === -1) {
     return res.status(404).json({ message: "Employee not found" });
   }
 
-  employees = employees.filter((e) => e.id !== id);
+  const deleted = employees.splice(index, 1)[0];
 
+  // Broadcast update in real-time
   io.emit("employeesUpdated", employees);
-  res.json({ message: "Employee deleted successfully" });
+
+  res.json({ message: "Employee deleted successfully", deleted });
 });
 
-// Real-time connection
-io.on("connection", (socket) => {
-  console.log("Client connected:", socket.id);
-  socket.emit("employeesUpdated", employees);
-
-  socket.on("disconnect", () => {
-    console.log("Client disconnected:", socket.id);
+// Socket.io connection listener
+io.on('connection', (socket) => {
+  console.log('A client connected:', socket.id);
+  
+  socket.on('disconnect', () => {
+    console.log('Client disconnected:', socket.id);
   });
 });
 
-app.get("/", (req, res) => {
-  res.send("Employee API is running");
-});
-
 const PORT = process.env.PORT || 5000;
-
-server.listen(PORT, "0.0.0.0", () => {
-  console.log(`Backend running on port ${PORT}`);
+server.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });
