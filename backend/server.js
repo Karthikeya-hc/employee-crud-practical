@@ -8,18 +8,28 @@ const app = express();
 const server = http.createServer(app);
 
 
+
 const FRONTEND_URL =
   process.env.FRONTEND_URL || "http://localhost:3000";
 
+const allowedOrigins = [
+  FRONTEND_URL,
+  "http://localhost:3000",
+];
+
+const corsOptions = {
+  origin: allowedOrigins,
+  methods: ["GET", "POST", "PUT", "DELETE"],
+  allowedHeaders: ["Content-Type"],
+};
+
 const io = new Server(server, {
-  cors: {
-    origin: FRONTEND_URL,
-    methods: ["GET", "POST", "PUT", "DELETE"],
-  },
+  cors: corsOptions,
 });
 
+app.use(cors(corsOptions));
+app.use(express.json());
 
-app.use(cors({ origin: FRONTEND_URL }));
 app.use(express.json());
 
 // Temporary employee data
