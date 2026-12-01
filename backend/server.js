@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const http = require("http");
@@ -7,15 +6,14 @@ const { Server } = require("socket.io");
 const app = express();
 const server = http.createServer(app);
 
+const rawFrontendUrls = (process.env.FRONTEND_URL || "http://localhost:3000")
+  .split(",")
+  .map((url) => url.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
 
-
-const FRONTEND_URL =
-  process.env.FRONTEND_URL || "http://localhost:3000";
-
-const allowedOrigins = [
-  FRONTEND_URL,
-  "http://localhost:3000",
-];
+const allowedOrigins = Array.from(
+  new Set([...rawFrontendUrls, "http://localhost:3000"])
+);
 
 const corsOptions = {
   origin: allowedOrigins,
@@ -28,8 +26,6 @@ const io = new Server(server, {
 });
 
 app.use(cors(corsOptions));
-app.use(express.json());
-
 app.use(express.json());
 
 // Temporary employee data
@@ -126,10 +122,8 @@ app.get("/", (req, res) => {
   res.send("Employee API is running");
 });
 
-
 const PORT = process.env.PORT || 5000;
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`Backend running on port ${PORT}`);
 });
-
